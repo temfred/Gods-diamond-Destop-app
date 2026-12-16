@@ -1,0 +1,48 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Unpack ZIP (if needed), Locate Windows Project & Build EXE
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          $pkg = Get-ChildItem -Recurse -Depth 4 -Filter "package.json" | Where-Object { (Get-Content $_.FullName -Raw) -match "electron-builder" } | Select-Object -First 1
+          if (-not $pkg) {
+            $zip = Get-ChildItem -Recurse -Depth 2 -Filter "*Windows*.zip" | Select-Object -First 1
+            if (-not $zip) { $zip = Get-ChildItem -Recurse -Depth 2 -Filter "*.zip" | Select-Object -First 1 }
+            if ($zip) {
+              Write-Host "Extracting $($zip.Name)..."
+              Expand-Archive -Path $zip.FullName -DestinationPath "./extracted_windows" -Force
+            }
+            $pkg = Get-ChildItem -Recurse -Depth 5 -Filter "package.json" | Where-Object { (Get-Content $_.FullName -Raw) -match "electron-builder" } | Select-Object -First 1
+          }
+          if (-not $pkg) {
+            Write-Error "Could not locate Windows Electron package.json or project ZIP."
+            exit 1
+          }
+          $projDir = $pkg.DirectoryName
+          Write-Host "Building Windows EXE in: $projDir"
+          Set-Location $projDir
+          npm install
+          npm run pack:win
+          $outDir = Join-Path $projDir "dist-win"
+          "EXE_DIR=$outDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GodsDiamondWorkshop-Windows-EXE
+          path: |
+            ${{ env.EXE_DIR }}/*.exe
